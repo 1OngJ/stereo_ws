@@ -1,0 +1,80 @@
+<launch>
+
+    <!-- 算法选择: "sgbm" 或 "bm" -->
+    <arg name="stereo_algo"          default="sgbm"/>
+
+    <!-- 输入话题 -->
+    <arg name="topic_left"           default="/camera/infra1/image_rect_raw"/>
+    <arg name="topic_right"          default="/camera/infra2/image_rect_raw"/>
+    <arg name="topic_info"           default="/camera/infra1/camera_info"/>
+
+    <!-- 通用参数 -->
+    <!-- num_disparities: 必须是16的倍数。-->
+    <arg name="common_num_disparities" default="32"/> 
+    <!-- block_size: SGBM推荐 3-11; BM推荐 15-25 (BM需要更大的块来匹配) -->
+    <arg name="common_block_size"      default="15"/> 
+    <arg name="camera_baseline"        default="0.050"/> 
+
+    <!-- BM 参数 -->
+    <arg name="bm_pre_filter_size"     default="9"/>   <!-- 奇数, 5-255 -->
+    <arg name="bm_pre_filter_cap"      default="31"/>  <!-- 1-63 -->
+    <arg name="bm_texture_threshold"   default="10"/>  <!-- 越小填充越多，但也越容易误匹配 -->
+    <arg name="bm_uniqueness_ratio"    default="15"/>
+    <arg name="bm_speckle_window_size" default="100"/>
+    <arg name="bm_speckle_range"       default="32"/>
+
+    <!-- 过滤与降采样 -->
+    <arg name="min_depth"            default="0.1"/>
+    <arg name="max_depth"            default="10.0"/>
+    <arg name="cloud_leaf_size"      default="0.5"/>
+
+
+    <node pkg="sgbm_depth_node" type="sgbm_depth_node" name="stereo_processor" output="screen">
+        <param name="stereo_algorithm"   value="$(arg stereo_algo)"/>
+
+        <param name="left_image_topic"   value="$(arg topic_left)"/>
+        <param name="right_image_topic"  value="$(arg topic_right)"/>
+        <param name="camera_info_topic"  value="$(arg topic_info)"/>
+        
+        <param name="num_disparities"    value="$(arg common_num_disparities)"/>
+        <param name="block_size"         value="$(arg common_block_size)"/>
+        <param name="baseline"           value="$(arg camera_baseline)"/>
+        <param name="min_depth_limit"    value="$(arg min_depth)"/>
+        <param name="max_depth_limit"    value="$(arg max_depth)"/>
+
+        <param name="bm_pre_filter_size"     value="$(arg bm_pre_filter_size)"/>
+        <param name="bm_pre_filter_cap"      value="$(arg bm_pre_filter_cap)"/>
+        <param name="bm_texture_threshold"   value="$(arg bm_texture_threshold)"/>
+        <param name="bm_uniqueness_ratio"    value="$(arg bm_uniqueness_ratio)"/>
+        <param name="bm_speckle_window_size" value="$(arg bm_speckle_window_size)"/>
+        <param name="bm_speckle_range"       value="$(arg bm_speckle_range)"/>
+
+        <remap from="depth_image"        to="/stereo/depth_image"/>
+        <remap from="camera_info"        to="/stereo/camera_info"/>
+        <remap from="depth_image_visual" to="/stereo/depth_image_visual"/>
+    </node>
+
+    <node pkg="nodelet" type="nodelet" name="stereo_nodelet_manager" args="manager" output="screen" />
+
+    <node pkg="nodelet" type="nodelet" name="depth_to_points"
+            args="load depth_image_proc/point_cloud_xyz stereo_nodelet_manager">
+        <remap from="image_rect" to="/stereo/depth_image"/>
+        <remap from="camera_info" to="/stereo/camera_info"/>
+        <remap from="points" to="/stereo/points_raw"/> 
+    </node>
+
+    <node pkg="nodelet" type="nodelet" name="voxel_grid_filter" 
+            args="load pcl/VoxelGrid stereo_nodelet_manager" output="screen">
+        <remap from="~input" to="/stereo/points_raw" />
+        <remap from="~output" to="/stereo/points_downsampled" />
+        
+        <rosparam subst_value="true">
+            leaf_size: $(arg cloud_leaf_size)
+            filter_field_name: z
+            filter_limit_min: $(arg min_depth)
+            filter_limit_max: $(arg max_depth)
+            filter_limit_negative: False
+        </rosparam>
+    </node>
+
+</launch>
